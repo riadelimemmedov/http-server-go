@@ -51,6 +51,10 @@ func handleConnection(c net.Conn) {
 	path := parts[1]
 	if path == "/" {
 		c.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+	} else if strings.HasPrefix(path, "/echo/") {
+		echoStr := strings.TrimPrefix(path, "/echo/")
+		response := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(echoStr), echoStr)
+		c.Write([]byte(response))
 	} else {
 		c.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 	}
