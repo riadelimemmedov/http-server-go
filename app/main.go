@@ -41,7 +41,9 @@ func handleConnection(c net.Conn) {
 	}
 
 	request := string(buffer[:n])
+	fmt.Println("Received request: ", request)
 	requestLine := strings.Split(request, "\r\n")[0]
+	fmt.Println("Request line: ", requestLine)
 	parts := strings.Split(requestLine, " ")
 	if len(parts) < 2 {
 		fmt.Println("Invalid HTTP request line: ", requestLine)
@@ -49,14 +51,63 @@ func handleConnection(c net.Conn) {
 	}
 
 	path := parts[1]
+	headers := parseHeaders(request)
+
 	if path == "/" {
 		c.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
 	} else if strings.HasPrefix(path, "/echo/") {
 		echoStr := strings.TrimPrefix(path, "/echo/")
 		response := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(echoStr), echoStr)
 		c.Write([]byte(response))
+	} else if path == "/user-agent" {
+		userAgent := headers["User-Agent"]
+		response := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(userAgent), userAgent)
+		c.Write([]byte(response))
 	} else {
 		c.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 	}
 
+}
+
+// parseHeaders is a helper function to parse HTTP headers from the request string
+func parseHeaders(request string) map[string]string {
+	//Create an empty map to store our headers
+	headers := make(map[string]string)
+
+	//Split the entire requests to individual lines
+	lines := strings.Split(request, "\r\n")
+
+	//We get only header value from come reqeust from the client
+	for i := 1; i < len(lines); i++ {
+		line := lines[i]
+
+		// An empty line signals the end of the headers and the start of the body,
+
+		// curl -v -X POST \
+		// --header "User-Agent: MyApp/1.0" \
+		//   --data "hello world" \
+		// http://localhost:4221/test when send that format server receiver that curl as an that format:
+		// 		POST /test HTTP/1.1\r\n
+		// Host: localhost:4221\r\n
+		// User-Agent: MyApp/1.0\r\n
+		// Content-Length: 11\r\n
+		// \r\n
+		// hello world
+		//! \r\n single => That is end of accept header
+		//! \r\n\r\n => End of the header + Empty line
+
+		if line == "" {
+			break
+		}
+
+		// Each header line look like "Header-Name: value"
+		// We use SplitN with limit 2 to split only on the FIRST colon
+		parts := strings.SplitN(line, ": ", 2)
+		if len(parts) == 2 {
+			// parts[0] is the header name,parts[1] ist= the header value
+			headers[parts[0]] = parts[1]
+		}
+	}
+
+	return headers
 }
