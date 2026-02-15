@@ -160,29 +160,33 @@ func handleFileGet(c net.Conn, path string) {
 func handleFilePost(c net.Conn, path string, request string, headers map[string]string) {
 	filename := strings.TrimPrefix(path, "/files/")
 	cleanFilename := validateFilePath(c, filename)
-	if cleanFilename != "" {
-		body := extractBody(request)
-		if contentLengthStr, ok := headers["Content-Length"]; ok {
-			contentLength, err := strconv.Atoi(contentLengthStr)
-			if err == nil && contentLength != len(body) {
-				fmt.Printf("Warning: Content-Length (%d) != body size (%d)\n", contentLength, len(body))
-			}
-		} else {
-			// Build full path to write the file
-			fullPath := filepath.Join(filesDirectory, cleanFilename)
+	if cleanFilename == "" {
+		return
+	}
 
-			//Write the file to the disk
-			err := os.WriteFile(fullPath, []byte(body), 0644)
-			if err != nil {
-				fmt.Printf("Error writing file %s: %v\n", fullPath, err)
-				c.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
-				return
-			}
-			fmt.Printf("✅ Created file: %s (%d bytes)\n", fullPath, len(body))
-			c.Write([]byte("HTTP/1.1 201 Created\r\n\r\n"))
+	body := extractBody(request)
+
+	// Validate Content-Length if present
+	if contentLengthStr, ok := headers["Content-Length"]; ok {
+		contentLength, err := strconv.Atoi(contentLengthStr)
+		if err == nil && contentLength != len(body) {
+			fmt.Printf("Warning: Content-Length (%d) != body size (%d)\n", contentLength, len(body))
 		}
 	}
 
+	// Build full path to write the file
+	fullPath := filepath.Join(filesDirectory, cleanFilename)
+
+	// Write the file to the disk
+	err := os.WriteFile(fullPath, []byte(body), 0644)
+	if err != nil {
+		fmt.Printf("Error writing file %s: %v\n", fullPath, err)
+		c.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
+		return
+	}
+
+	fmt.Printf("✅ Created file: %s (%d bytes)\n", fullPath, len(body))
+	c.Write([]byte("HTTP/1.1 201 Created\r\n\r\n"))
 }
 
 func validateFilePath(c net.Conn, filename string) string {
