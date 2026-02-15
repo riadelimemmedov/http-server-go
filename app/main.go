@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -14,11 +16,13 @@ var _ = net.Listen
 var _ = os.Exit
 
 var fileSystem fs.FS
+var filesDirectory string
 
 func main() {
 	directory := flag.String("directory", ".", "The directory serve files from")
 	flag.Parse()
 
+	filesDirectory = *directory
 	fileSystem = os.DirFS(*directory)
 
 	fmt.Println("Logs from your program will appear here...")
@@ -59,6 +63,7 @@ func handleConnection(c net.Conn) {
 		return
 	}
 
+	method := parts[0]
 	path := parts[1]
 	headers := parseHeaders(request)
 
@@ -73,7 +78,14 @@ func handleConnection(c net.Conn) {
 		response := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(userAgent), userAgent)
 		c.Write([]byte(response))
 	} else if strings.HasPrefix(path, "/files/") {
-		handleFileRequest(c, path)
+		switch method {
+		case "GET":
+			handleFileGet(c, path)
+		case "POST":
+			handleFilePost(c, path, request, headers)
+		default:
+			c.Write([]byte("HTTP/1.1 405 Method Not Allowed\r\n\r\n"))
+		}
 	} else {
 		c.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 	}
@@ -123,7 +135,7 @@ func parseHeaders(request string) map[string]string {
 	return headers
 }
 
-func handleFileRequest(c net.Conn, path string) {
+func handleFileGet(c net.Conn, path string) {
 	//Extract the filename from the path
 	//If path is "/files/foo",filename becomes "foo"
 	fileName := strings.TrimPrefix(path, "/files/")
@@ -143,4 +155,53 @@ func handleFileRequest(c net.Conn, path string) {
 	)
 
 	c.Write([]byte(response))
+}
+
+func handleFilePost(c net.Conn, path string, request string, headers map[string]string) {
+	filename := strings.TrimPrefix(path, "/files/")
+	cleanFilename := validateFilePath(c, filename)
+	if cleanFilename != "" {
+		body := extractBody(request)
+		if contentLengthStr, ok := headers["Content-Length"]; ok {
+			contentLength, err := strconv.Atoi(contentLengthStr)
+			if err == nil && contentLength != len(body) {
+				fmt.Printf("Warning: Content-Length (%d) != body size (%d)\n", contentLength, len(body))
+			}
+		} else {
+			// Build full path to write the file
+			fullPath := filepath.Join(filesDirectory, cleanFilename)
+
+			//Write the file to the disk
+			err := os.WriteFile(fullPath, []byte(body), 0644)
+			if err != nil {
+				fmt.Printf("Error writing file %s: %v\n", fullPath, err)
+				c.Write([]byte("HTTP/1.1 500 Internal Server Error\r\n\r\n"))
+				return
+			}
+			fmt.Printf("✅ Created file: %s (%d bytes)\n", fullPath, len(body))
+			c.Write([]byte("HTTP/1.1 201 Created\r\n\r\n"))
+		}
+	}
+
+}
+
+func validateFilePath(c net.Conn, filename string) string {
+	// Security: validate filename (no path traversal)
+	cleanFilename := filepath.Clean(filename)
+
+	if strings.HasPrefix(cleanFilename, "..") || strings.Contains(cleanFilename, "/") {
+		fmt.Printf("Invalid filename for POST:", cleanFilename)
+		c.Write([]byte("HTTP/1.1 403 Forbidden\r\n\r\n"))
+		return ""
+	}
+
+	return cleanFilename
+}
+
+func extractBody(request string) string {
+	parts := strings.Split(request, "\r\n\r\n")
+	if len(parts) < 2 { //Body not exists)))
+		return ""
+	}
+	return parts[1]
 }
