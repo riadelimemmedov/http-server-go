@@ -190,7 +190,7 @@ func validateFilePath(c net.Conn, filename string) string {
 	cleanFilename := filepath.Clean(filename)
 
 	if strings.HasPrefix(cleanFilename, "..") || strings.Contains(cleanFilename, "/") {
-		fmt.Printf("Invalid filename for POST:", cleanFilename)
+		fmt.Printf("Invalid filename for POST")
 		c.Write([]byte("HTTP/1.1 403 Forbidden\r\n\r\n"))
 		return ""
 	}
