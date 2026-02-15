@@ -1,7 +1,9 @@
 package main
 
 import (
+	"flag"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"strings"
@@ -11,7 +13,14 @@ import (
 var _ = net.Listen
 var _ = os.Exit
 
+var fileSystem fs.FS
+
 func main() {
+	directory := flag.String("directory", ".", "The directory serve files from")
+	flag.Parse()
+
+	fileSystem = os.DirFS(*directory)
+
 	fmt.Println("Logs from your program will appear here...")
 	l, err := net.Listen("tcp", "0.0.0.0:4221")
 	if err != nil {
@@ -63,6 +72,8 @@ func handleConnection(c net.Conn) {
 		userAgent := headers["User-Agent"]
 		response := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(userAgent), userAgent)
 		c.Write([]byte(response))
+	} else if strings.HasPrefix(path, "/files/") {
+		handleFileRequest(c, path)
 	} else {
 		c.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 	}
@@ -110,4 +121,26 @@ func parseHeaders(request string) map[string]string {
 	}
 
 	return headers
+}
+
+func handleFileRequest(c net.Conn, path string) {
+	//Extract the filename from the path
+	//If path is "/files/foo",filename becomes "foo"
+	fileName := strings.TrimPrefix(path, "/files/")
+
+	fileContents, err := fs.ReadFile(fileSystem, fileName)
+
+	if err != nil {
+		fmt.Printf("Error reading file %s: %v\n", fileName, err)
+		c.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
+		return
+	}
+
+	response := fmt.Sprintf(
+		"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n%s",
+		len(fileContents),
+		fileContents,
+	)
+
+	c.Write([]byte(response))
 }
