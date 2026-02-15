@@ -46,7 +46,7 @@ func main() {
 func handleConnection(c net.Conn) {
 	defer c.Close()
 
-	buffer := make([]byte, 1024)
+	buffer := make([]byte, 4096)
 	n, err := c.Read(buffer)
 	if err != nil {
 		fmt.Println("Error reading from connection: ", err.Error())
