@@ -70,9 +70,7 @@ func handleConnection(c net.Conn) {
 	if path == "/" {
 		c.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
 	} else if strings.HasPrefix(path, "/echo/") {
-		echoStr := strings.TrimPrefix(path, "/echo/")
-		response := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(echoStr), echoStr)
-		c.Write([]byte(response))
+		handleEcho(c, path, headers)
 	} else if path == "/user-agent" {
 		userAgent := headers["User-Agent"]
 		response := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(userAgent), userAgent)
@@ -90,6 +88,33 @@ func handleConnection(c net.Conn) {
 		c.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 	}
 
+}
+
+func handleEcho(c net.Conn, path string, headers map[string]string) {
+	echoStr := strings.TrimPrefix(path, "/echo/")
+
+	// Check if client accepts gzip encoding
+	acceptEncoding := headers["Accept-Encoding"]
+	supportsGzip := strings.Contains(acceptEncoding, "gzip")
+
+	var response string
+	if supportsGzip {
+		// Client supports gzip, so we add Content-Encoding heade
+		response = fmt.Sprintf(
+			"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n%s",
+			len(echoStr),
+			echoStr,
+		)
+	} else {
+		// Client doesn't support gzip, send normal response
+		response = fmt.Sprintf(
+			"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s",
+			len(echoStr),
+			echoStr,
+		)
+		fmt.Println("❌ Client doesn't support gzip - sending normal response")
+	}
+	c.Write([]byte(response))
 }
 
 // parseHeaders is a helper function to parse HTTP headers from the request string
