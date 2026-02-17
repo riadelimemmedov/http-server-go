@@ -95,7 +95,7 @@ func handleEcho(c net.Conn, path string, headers map[string]string) {
 
 	// Check if client accepts gzip encoding
 	acceptEncoding := headers["Accept-Encoding"]
-	supportsGzip := strings.Contains(acceptEncoding, "gzip")
+	supportsGzip := supportsGzipEncoding(acceptEncoding)
 
 	var response string
 	if supportsGzip {
@@ -115,6 +115,24 @@ func handleEcho(c net.Conn, path string, headers map[string]string) {
 		fmt.Println("❌ Client doesn't support gzip - sending normal response")
 	}
 	c.Write([]byte(response))
+}
+
+// supportsGzipEncoding checks if "gzip" is in the Accept-Encoding header
+// Handles both single encoding and comma-separated list
+func supportsGzipEncoding(acceptEncoding string) bool {
+	if acceptEncoding == "" {
+		return false
+	}
+
+	//Split by comma to handle multiple encodings
+	encodings := strings.Split(acceptEncoding, ",")
+	for _, encoding := range encodings {
+		encoding = strings.TrimSpace(encoding)
+		if strings.ToLower(encoding) == "gzip" {
+			return true
+		}
+	}
+	return false
 }
 
 // parseHeaders is a helper function to parse HTTP headers from the request string
