@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -98,13 +100,28 @@ func handleEcho(c net.Conn, path string, headers map[string]string) {
 	supportsGzip := supportsGzipEncoding(acceptEncoding)
 
 	var response string
+	var body []byte
+
 	if supportsGzip {
-		// Client supports gzip, so we add Content-Encoding heade
-		response = fmt.Sprintf(
-			"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n%s",
-			len(echoStr),
-			echoStr,
-		)
+		//Compress the body
+		compressedBody, err := compressGzip([]byte(echoStr))
+		if err != nil {
+			fmt.Printf("Error compressing body: %v\n", err)
+			// Fallback to uncompressed
+			response = fmt.Sprintf(
+				"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n",
+				len(echoStr),
+			)
+			body = []byte(echoStr)
+		} else {
+			// Send compressed response
+			response = fmt.Sprintf(
+				"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n",
+				len(compressedBody),
+			)
+			body = compressedBody
+			fmt.Printf("✅ Compressed %d bytes -> %d bytes\n", len(echoStr), len(compressedBody))
+		}
 	} else {
 		// Client doesn't support gzip, send normal response
 		response = fmt.Sprintf(
@@ -115,6 +132,7 @@ func handleEcho(c net.Conn, path string, headers map[string]string) {
 		fmt.Println("❌ Client doesn't support gzip - sending normal response")
 	}
 	c.Write([]byte(response))
+	c.Write(body)
 }
 
 // supportsGzipEncoding checks if "gzip" is in the Accept-Encoding header
@@ -251,4 +269,27 @@ func extractBody(request string) string {
 		return ""
 	}
 	return parts[1]
+}
+
+// compressGzip compress data using gzip
+func compressGzip(data []byte) ([]byte, error) {
+	var buf bytes.Buffer
+
+	// Create a gzip writer
+	gzipWriter := gzip.NewWriter(&buf)
+
+	//Write the data to the gzip write
+	_, err := gzipWriter.Write(data)
+	if err != nil {
+		return nil, err
+	}
+
+	//Close write flush all data to cpu
+	err = gzipWriter.Close()
+	if err != nil {
+		return nil, err
+	}
+
+	//return the compressed data
+	return buf.Bytes(), nil
 }
