@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -45,38 +46,68 @@ func main() {
 	}
 }
 
+// handleConnection manages persistent connections - can handle multiple requests
 func handleConnection(c net.Conn) {
 	defer c.Close()
 
-	buffer := make([]byte, 4096)
+	fmt.Println("New connection established")
+	requestCount := 0
+
+	// Loop to handle multiple requests on the same connection
+	for {
+		requestCount++
+		fmt.Printf("\n--- Processing request #%d on this connection ---\n", requestCount)
+
+		// Handle one request
+		shouldContinue := handleSingleRequest(c)
+
+		if !shouldContinue {
+			fmt.Printf("Closing connection after %d requests\n", requestCount)
+			break
+		}
+
+		fmt.Println("✅ Request completed, keeping connection alive for next request")
+	}
+}
+
+func handleSingleRequest(c net.Conn) bool {
+	// Read request
+	buffer := make([]byte, 4098)
 	n, err := c.Read(buffer)
 	if err != nil {
-		fmt.Println("Error reading from connection: ", err.Error())
-		return
+		if err != io.EOF {
+			fmt.Println("Error reading from connection: ", err.Error())
+		}
+		return false
 	}
 
 	request := string(buffer[:n])
-	fmt.Println("Received request: ", request)
 	requestLine := strings.Split(request, "\r\n")[0]
-	fmt.Println("Request line: ", requestLine)
 	parts := strings.Split(requestLine, " ")
-	if len(parts) < 2 {
+	if len(parts) < 3 {
 		fmt.Println("Invalid HTTP request line: ", requestLine)
-		return
+		c.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n"))
+		return false
 	}
 
 	method := parts[0]
 	path := parts[1]
 	headers := parseHeaders(request)
 
+	// Check if client wants to close the connection
+	connectionHeader := strings.ToLower(headers["Connection"])
+	shouldClose := (connectionHeader == "close")
+
+	// Route the request
 	if path == "/" {
 		c.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
+
 	} else if strings.HasPrefix(path, "/echo/") {
-		handleEcho(c, path, headers)
+		handleEchoGet(c, path, headers)
+
 	} else if path == "/user-agent" {
-		userAgent := headers["User-Agent"]
-		response := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s", len(userAgent), userAgent)
-		c.Write([]byte(response))
+		handleUserAgent(c, headers)
+
 	} else if strings.HasPrefix(path, "/files/") {
 		switch method {
 		case "GET":
@@ -86,13 +117,29 @@ func handleConnection(c net.Conn) {
 		default:
 			c.Write([]byte("HTTP/1.1 405 Method Not Allowed\r\n\r\n"))
 		}
+
 	} else {
 		c.Write([]byte("HTTP/1.1 404 Not Found\r\n\r\n"))
 	}
 
+	// Return whether to keep connection open
+	// In HTTP/1.1, default is to keep alive unless client says "Connection: close"
+	return !shouldClose
+
 }
 
-func handleEcho(c net.Conn, path string, headers map[string]string) {
+// handleUserAgent - separated for clarity
+func handleUserAgent(c net.Conn, headers map[string]string) {
+	userAgent := headers["User-Agent"]
+	response := fmt.Sprintf(
+		"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n%s",
+		len(userAgent),
+		userAgent,
+	)
+	c.Write([]byte(response))
+}
+
+func handleEchoGet(c net.Conn, path string, headers map[string]string) {
 	echoStr := strings.TrimPrefix(path, "/echo/")
 
 	// Check if client accepts gzip encoding
